@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 默書助手 - Dictation Helper</title>
+    <style>
+        /* 基礎樣式 */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background-color: #f4f7f6; }
+        h1 { color: #007bff; text-align: center; margin-bottom: 30px; }
+        fieldset { border: 1px solid #ccc; border-radius: 8px; padding: 20px; margin-bottom: 20px; background-color: #fff; }
+        legend { font-size: 1.2em; font-weight: bold; color: #333; padding: 0 10px; }
+        label { display: block; margin-top: 10px; font-weight: 500; }
+        .input-group { margin-bottom: 15px; }
+        textarea { width: 98%; min-height: 150px; padding: 10px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; }
+        input[type="range"] { width: 100%; margin: 5px 0; }
+        button { padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; margin-right: 10px; transition: background-color 0.3s; }
+        .main-controls button { background-color: #28a745; color: white; }
+        .main-controls button:hover { background-color: #218838; }
+        .upload-controls button { background-color: #007bff; color: white; margin-top: 5px; }
+        .upload-controls button:hover { background-color: #0056b3; }
+        .progress-display { background-color: #ffe0b2; padding: 15px; border-radius: 5px; text-align: center; margin-top: 20px; font-size: 1.1em; font-weight: bold; color: #e65100; }
+        small { display: block; margin-top: 5px; color: #666; }
+    </style>
+</head>
+<body>
+
+    <h1>📝 AI 默書助手 - Dictation Helper</h1>
+
+    <fieldset>
+        <legend>1. 📝 輸入默書內容 (Paste Words Here)</legend>
+        <div class="input-group">
+            <textarea id="wordInput" placeholder="請貼上或輸入默書內容（中文、英文均可），每個詞語或句子請以空格、逗號或換行分隔。例如：蘋果 香蕉 (或) Apple, Banana"></textarea>
+        </div>
+        <div class="upload-controls">
+            <button onclick="clearInput()">清空</button>
+            <button onclick="document.getElementById('fileUpload').click()">上載文件 (TXT/PDF/圖片)</button>
+            <input type="file" id="fileUpload" accept=".txt,.pdf,.doc,.docx,.jpg,.jpeg,.png" style="display: none;">
+            <button onclick="startCameraScan()">📸 相機掃描 (需支援)</button>
+        </div>
+    </fieldset>
+
+    <fieldset>
+        <legend>2. ⚙️ 默書設定 (Settings)</legend>
+
+        <div class="input-group">
+            <label for="languageSelect">🗣️ 語言及口音 (Language & Accent):</label>
+            <select id="languageSelect">
+                <option value="zh-HK">Cantonese (HK) 🇭🇰 - 廣東話 (推薦)</option>
+                <option value="en-US">English (US) 🇺🇸</option>
+                <option value="en-GB">English (UK) 🇬🇧</option>
+                <option value="zh-CN">Mandarin (CN) 🇨🇳 - 普通話 (備用)</option>
+            </select>
+        </div>
+
+        <div class="input-group">
+            <label for="voiceSelect">🔊 發音者 (Voice):</label>
+            <select id="voiceSelect" disabled>
+                <option value="default">正在加載語音資源...</option>
+            </select>
+            <small>注：建議在手機上選擇**系統預設**以確保發音成功。</small>
+        </div>
+        
+        <div class="input-group">
+            <label for="rateSlider">🐢 閱讀速度 (Reading Speed): <span id="rateValue">1.0x (標準)</span></label>
+            <input type="range" id="rateSlider" min="0.5" max="2.0" step="0.1" value="1.0" oninput="document.getElementById('rateValue').innerText = this.value + 'x' + (this.value == 1.0 ? ' (標準)' : '')">
+        </div>
+
+        <div class="input-group">
+            <label for="gapSlider">⏳ 詞語間隔 (Gap Between Words): <span id="gapValue">5 秒</span></label>
+            <input type="range" id="gapSlider" min="1" max="10" step="1" value="5" oninput="document.getElementById('gapValue').innerText = this.value + ' 秒'">
+        </div>
+        
+        <div class="input-group">
+            <label for="repeatCountSlider">🔁 **詞語重複次數** (Repeat Count): <span id="repeatCountValue">1 次</span></label>
+            <input type="range" id="repeatCountSlider" min="1" max="5" step="1" value="1" oninput="document.getElementById('repeatCountValue').innerText = this.value + ' 次'">
+            <small>（每次重複之間相隔 2 秒。）</small>
+        </div>
+
+        <div class="input-group">
+            <label>
+                <input type="checkbox" id="readPunctuation">
+                **讀出標點** (Read Punctuation)
+            </label>
+            <small>（勾選後會讀出「逗號」、「句號」等。建議中文默書勾選。）</small>
+        </div>
+
+    </fieldset>
+    
+    <fieldset>
+        <legend>3. ▶️ 執行操作與進度</legend>
+        <div class="main-controls">
+            <button id="startButton">▶️ 開始默書</button>
+            <button id="pauseButton" disabled>⏸️ 暫停 / 繼續</button>
+            <button id="resetButton" disabled>🔄 重新開始</button>
+        </div>
+
+        <div class="progress-display">
+            正在等待語音資源...
+        </div>
+    </fieldset>
+
+    <script>
+        // --- 輔助功能佔位符 ---
+        function clearInput() {
+            document.getElementById('wordInput').value = '';
+        }
+        function startCameraScan() {
+            alert('啟動相機掃描功能... (此功能需要進階的 WebRTC 及 OCR 服務支援)');
+        }
+
+        // --- 核心 JavaScript 邏輯 (針對行動裝置優化) ---
+        document.addEventListener('DOMContentLoaded', () => {
+            const wordInput = document.getElementById('wordInput');
+            const languageSelect = document.getElementById('languageSelect');
+            const voiceSelect = document.getElementById('voiceSelect');
+            const rateSlider = document.getElementById('rateSlider');
+            const gapSlider = document.getElementById('gapSlider');
+            const readPunctuation = document.getElementById('readPunctuation');
+            const repeatCountSlider = document.getElementById('repeatCountSlider');
+            
+            const startButton = document.getElementById('startButton');
+            const pauseButton = document.getElementById('pauseButton');
+            const resetButton = document.getElementById('resetButton');
+            const progressDisplay = document.querySelector('.progress-display');
+
+            // **核心變數**
+            let wordsArray = [];
+            let currentIndex = 0;
+            let isPaused = false;
+            let currentTimeout = null;
+            let availableVoices = [];
+            const REPEAT_GAP = 2000; // 每次重複之間的固定間隔：2 秒 (2000ms)
+
+            // 檢查瀏覽器是否支援 Web Speech API
+            if (!('speechSynthesis' in window)) {
+                progressDisplay.textContent = "❌ 警告：您的瀏覽器不支持語音合成功能。請使用最新版 Chrome/Safari。";
+                startButton.disabled = true;
+                return;
+            }
+
+            const synth = window.speechSynthesis;
+
+            // --- 步驟 1: 異步加載語音資源 (關鍵：優化行動裝置加載) ---
+            function populateVoiceList() {
+                availableVoices = synth.getVoices();
+                voiceSelect.innerHTML = '';
+                voiceSelect.disabled = false;
+                
+                let defaultOption = document.createElement('option');
+                defaultOption.value = 'system-default';
+                defaultOption.textContent = '系統預設語音 (推薦)';
+                voiceSelect.appendChild(defaultOption);
+
+                availableVoices.forEach(voice => {
+                    let option = document.createElement('option');
+                    option.value = voice.name;
+                    option.textContent = `${voice.name} (${voice.lang})`;
+                    
+                    if (voice.lang === languageSelect.value) {
+                         // 讓當前語言的某個語音預選，但保留系統預設為首選
+                         // 為了穩定，這裡我們不再自動選擇，讓用戶自行選擇或使用預設
+                    }
+                    
+                    voiceSelect.appendChild(option);
+                });
+                
+                // 語音載入完成後，更新狀態
+                if (availableVoices.length > 0) {
+                     progressDisplay.textContent = "✅ 語音資源加載完成，可以開始默書。";
+                }
+            }
+
+            // 瀏覽器會在語音資源準備好時觸發這個事件 (對行動裝置優化)
+            // 由於 onvoiceschanged 在某些瀏覽器上有問題，我們同時使用定時器檢查
+            if (synth.onvoiceschanged !== undefined) {
+                synth.onvoiceschanged = populateVoiceList;
+            }
+            
+            // 輔助檢查機制：如果 1 秒後語音仍未加載，手動調用一次
+            setTimeout(() => {
+                if (availableVoices.length === 0) {
+                    populateVoiceList();
+                }
+            }, 1000);
+            
+            languageSelect.addEventListener('change', populateVoiceList);
+
+
+            // --- 步驟 2: 輔助功能 (朗讀) ---
+            
+            // 這是控制重複的遞歸函數
+            function readWordWithRepeat(text, rate, totalRepeats, currentRepeat) {
+                if (isPaused) return; 
+
+                // 1. 執行單次朗讀
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = parseFloat(rate);
+                utterance.lang = languageSelect.value;
+
+                // 強化優化：只在用戶選擇非預設語音時，才手動設定 voice
+                const selectedVoiceName = voiceSelect.value;
+                if (selectedVoiceName !== 'system-default') {
+                    const selectedVoice = availableVoices.find(v => v.name === selectedVoiceName);
+                    if (selectedVoice) {
+                        utterance.voice = selectedVoice;
+                    }
+                } else {
+                    // 如果選擇系統預設，只設定 lang，讓瀏覽器自己選擇最匹配的語音
+                    utterance.voice = null;
+                }
+                
+                progressDisplay.textContent = `📚 正在讀出 (${currentIndex}/${wordsArray.length}): ${text} (第 ${currentRepeat} 次)`;
+
+                utterance.onend = () => {
+                    if (currentRepeat < totalRepeats) {
+                        // 還有剩餘次數，設定 2 秒間隔後再次朗讀
+                        currentTimeout = setTimeout(() => {
+                            // 再次呼叫自身，並增加計數器
+                            readWordWithRepeat(text, rate, totalRepeats, currentRepeat + 1);
+                        }, REPEAT_GAP); 
+                    } else {
+                        // 重複完成，設定詞語間隔後開始下一個詞
+                        const gapTime = parseFloat(gapSlider.value) * 1000;
+                        currentTimeout = setTimeout(nextWord, gapTime);
+                    }
+                };
+                
+                // 處理可能發生的錯誤，特別是行動裝置上找不到語音資源時
+                utterance.onerror = (event) => {
+                    console.error('SpeechSynthesis Utterance Error:', event);
+                    progressDisplay.textContent = `❌ 發音錯誤：請檢查語言或更換「發音者」選項。錯誤類型: ${event.error}`;
+                    // 錯誤後仍嘗試跳到下一個詞，防止流程卡住
+                    const gapTime = parseFloat(gapSlider.value) * 1000;
+                    currentTimeout = setTimeout(nextWord, gapTime);
+                };
+
+                synth.speak(utterance);
+            }
+            
+
+            // --- 步驟 3: 主要控制邏輯 ---
+
+            function prepareWords() {
+                let text = wordInput.value.trim();
+                if (!readPunctuation.checked) {
+                    text = text.replace(/[\.,\/#!$%\^&\*;:{}=\-_`~()？。，！；：「」]/g, ' ');
+                }
+                
+                wordsArray = text.split(/\s+/).filter(word => word.length > 0);
+                currentIndex = 0;
+                isPaused = false;
+            }
+
+            function nextWord() {
+                if (currentIndex >= wordsArray.length) {
+                    progressDisplay.textContent = "✅ 默書結束！";
+                    resetControls(true);
+                    return;
+                }
+                if (isPaused) {
+                    return; 
+                }
+
+                const currentWord = wordsArray[currentIndex];
+                const repeatCount = parseInt(repeatCountSlider.value);
+                
+                // 啟動發音流程
+                readWordWithRepeat(currentWord, rateSlider.value, repeatCount, 1);
+                
+                // 移到下一個詞語索引
+                currentIndex++; 
+            }
+            
+            // --- 步驟 4: 按鈕事件處理 (關鍵：確保在用戶互動中啟動) ---
+            
+            startButton.addEventListener('click', () => {
+                // **最關鍵的啟動點：確保在用戶點擊中執行**
+                if (availableVoices.length === 0) {
+                    progressDisplay.textContent = "⚠️ 語音資源仍在加載中，請稍候...";
+                    populateVoiceList(); // 嘗試再次加載
+                    return;
+                }
+                
+                if (synth.speaking || isPaused) {
+                    return;
+                }
+                
+                // 啟動前強制取消舊的語音，確保狀態乾淨
+                synth.cancel();
+
+                prepareWords();
+                if (wordsArray.length === 0) {
+                    alert('請先輸入默書內容！');
+                    return;
+                }
+
+                startButton.textContent = '進行中...';
+                startButton.disabled = true;
+                pauseButton.disabled = false;
+                resetButton.disabled = false;
+                
+                // 必須在這裡直接呼叫 nextWord()，確保發音來自這個用戶互動事件
+                nextWord(); 
+            });
+
+            pauseButton.addEventListener('click', () => {
+                if (isPaused) {
+                    // 狀態：從暫停到繼續
+                    isPaused = false;
+                    synth.resume(); 
+                    pauseButton.textContent = '⏸️ 暫停';
+                    // 立即繼續下一個詞的延遲邏輯
+                    const gapTime = 1; 
+                    currentTimeout = setTimeout(nextWord, gapTime);
+                } else {
+                    // 狀態：從運行到暫停
+                    isPaused = true;
+                    synth.pause(); 
+                    if (currentTimeout) {
+                        clearTimeout(currentTimeout);
+                    }
+                    pauseButton.textContent = '▶️ 繼續';
+                    progressDisplay.textContent = `🛑 已暫停在詞語 ${currentIndex} (${wordsArray[currentIndex - 1] || 'N/A'})`;
+                }
+            });
+
+            function resetControls(isFinished = false) {
+                if (currentTimeout) {
+                    clearTimeout(currentTimeout);
+                }
+                synth.cancel();
+                currentIndex = 0;
+                isPaused = false;
+                startButton.textContent = '▶️ 開始默書';
+                startButton.disabled = false;
+                pauseButton.textContent = '⏸️ 暫停 / 繼續';
+                pauseButton.disabled = true;
+                resetButton.disabled = true;
+                if (!isFinished) {
+                    progressDisplay.textContent = "請按「開始默書」啟動。";
+                }
+            }
+
+            resetButton.addEventListener('click', () => {
+                resetControls(false);
+            });
+            
+            // 初始化時先重置一次
+            resetControls(false);
+            populateVoiceList(); // 頁面載入時嘗試載入語音
+        });
+    </script>
+
+</body>
+</html>
